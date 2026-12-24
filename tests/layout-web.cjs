@@ -1,8 +1,7 @@
-// Run from the repository root after web_p4.py. No board or external HTTP needed.
+// Run after generating both pages. No board or external HTTP needed.
 const { chromium, webkit } = require('playwright');
 const assert = require('node:assert/strict');
 const root = 'touch-side/web/';
-const html = 'p4-single/build/web/CHY.html';
 const coords = [[498,791],[498,578],[183,138],[424,135],[1992,792],[2197,746],[2165,920],
   [1746,392],[1923,392],[2075,407],[1736,905],[99,810],[226,968],[812,506],[690,487],
   [2152,503],[1340,556],[1340,652],[1594,562],[1594,658],[1125,996],[1381,996],
@@ -41,7 +40,8 @@ async function sheet(page, variant) {
   return {name:variant+'.png',mimeType:'image/png',buffer:Buffer.from(src.split(',')[1],'base64')};
 }
 
-async function run(engine,viewport) {
+async function run(board,engine,viewport) {
+  const html=board+'/build/web/CHY.html', isP4=board==='p4-single';
   const browser=await engine.launch();
   try {
     const page=await browser.newPage({viewport,hasTouch:true,isMobile:true});
@@ -61,6 +61,9 @@ async function run(engine,viewport) {
     });
     await page.goto('http://board.test/CHY.html');
     await page.waitForFunction(()=>rev===0);
+    assert.equal(await page.evaluate(()=>P4),isP4);
+    assert.equal(await page.locator('#ssid').count(),isP4?0:1);
+    assert.equal(await page.locator('#layoutScan').count(),1);
     async function upload(file) {
       await page.evaluate(()=>{ window.prior=shot; });
       await page.setInputFiles('#file',file);
@@ -69,7 +72,7 @@ async function run(engine,viewport) {
     async function scan() {
       await page.click('#layoutScan');
       await page.waitForSelector('#layoutProgress',{state:'hidden',timeout:90000});
-      console.log(engine.name(),await page.innerText('#layoutDialog'));
+      console.log(board,engine.name(),await page.innerText('#layoutDialog'));
     }
     await upload(await sheet(page,'blank'));
     await scan();
@@ -86,12 +89,13 @@ async function run(engine,viewport) {
     await scan();
     assert(await page.isVisible('#layoutApply'));
     assert.match(await page.innerText('#layoutTitle'),/36 項/);
+    assert.match(await page.innerText('#layoutNote'),isP4?/回遊戲/:/馬上生效/);
     assert(await page.evaluate(()=>{
       const c=document.querySelector('#layoutPreview');
       const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
       return rgba.some((v,i)=>i%4===0 && v>160 && v>rgba[i+1]*1.4);
     }));
-    await page.screenshot({path:'p4-single/build/'+engine.name()+'.png'});
+    await page.screenshot({path:board+'/build/'+engine.name()+'.png'});
     await page.click('#layoutCancel');
     assert.equal(await page.evaluate(()=>snapshot()),before);
     await upload(await sheet(page,'moved'));
@@ -128,6 +132,8 @@ async function run(engine,viewport) {
   } finally { await browser.close(); }
 }
 (async()=>{
-  await run(webkit,{width:390,height:844});
-  await run(chromium,{width:1180,height:820});
+  for (const board of ['touch-side','p4-single']) {
+    await run(board,webkit,{width:390,height:844});
+    await run(board,chromium,{width:1180,height:820});
+  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

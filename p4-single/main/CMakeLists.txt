@@ -1,20 +1,11 @@
 set(B ../../touch-side/main)
 # 網頁：和 S3-B 同一份 CHY.html，web_p4.py 換成 P4 的說法（沒有 Wi-Fi、沒有 S3-A）。手機經 USB 網卡打開，見 usb_net.c
-set(W "${CMAKE_CURRENT_BINARY_DIR}/web")
-set(T ../../touch-side/web)
 if(KM_NO_PHONE)
     set(WEB "web_none.c")
 else()
     set(WEB "${B}/web.c")
-    set(PAGES "${W}/CHY.html" "${T}/profile.js" "${T}/hand.js")
-endif()
-if(NOT CMAKE_BUILD_EARLY_EXPANSION AND NOT KM_NO_PHONE)
-    execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../web_p4.py" "${CMAKE_CURRENT_SOURCE_DIR}/${T}/CHY.html" "${W}/CHY.html"
-                    COMMAND_ERROR_IS_FATAL ANY)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 "${CMAKE_CURRENT_SOURCE_DIR}/${T}/CHY.html" "${CMAKE_CURRENT_SOURCE_DIR}/../web_p4.py"
-                 "${CMAKE_CURRENT_SOURCE_DIR}/../layout-worker.js" "${CMAKE_CURRENT_SOURCE_DIR}/../layout-ui.html"
-                 "${CMAKE_CURRENT_SOURCE_DIR}/../../android-app/res/raw/layout_features.bin")
+    set(KM_WEB_BUILDER "${CMAKE_CURRENT_LIST_DIR}/../web_p4.py")
+    include("${CMAKE_CURRENT_LIST_DIR}/../../touch-side/web/smart.cmake")
 endif()
 # 8K 滑鼠實驗版：idf.py -B build-8k -DKM_8K=1 build。高速口改用 TinyUSB 當主機（input_8k.c 取代 kminput.c），不鎖全速
 if(KM_8K)
@@ -26,7 +17,7 @@ idf_component_register(SRCS "${B}/main.c" "${B}/usb.c" "${B}/applink.c" "${B}/us
                        INCLUDE_DIRS "${B}" "."
                        REQUIRES kminput kmlink mapper esp_driver_uart esp_driver_gpio esp_driver_rmt esp_timer nvs_flash hal usb
                                 esp_netif esp_event esp_http_server bootloader_support mbedtls
-                       EMBED_TXTFILES ${PAGES})
+                       EMBED_TXTFILES ${KM_WEB_FILES})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE KM_SINGLE=1)
 # 上板測試：idf.py -B build-test -DKM_NO_PHONE=1 build。不開手機 USB，FUSB 留給電腦看鍵鼠日誌（hosttest.c）
 if(KM_NO_PHONE)

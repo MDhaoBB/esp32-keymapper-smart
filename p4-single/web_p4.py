@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """把 S3-B 的網頁換成 P4 單板的說法：web_p4.py 來源 CHY.html 輸出 CHY.html（編譯時由 main/CMakeLists.txt 執行）。
 找不到要換的句子，或換完還留著 S3-A／S3-B／熱點的字，就讓編譯失敗，免得網頁改了這裡沒跟上。"""
-import os, re, sys
-from base64 import b64encode
+import re, sys
 from pathlib import Path
-from struct import unpack_from
-import json
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'touch-side/web'))
+from build_smart import write_page
 
 RULES = [   # (原文, 換成, 次數)
     ('const P4 = false; ', 'const P4 = true; ', 1),
@@ -29,30 +29,4 @@ for a, b, k in RULES:
 s = s.replace('請確認已連上 S3-B 的 Wi-Fi', '請確認燈是青色（調鍵位模式）')
 s = re.sub(r'(?<![:\'"`/])//[^\n]*S3-[^\n]*', '', s)      # 註解不用換
 s = re.sub(r'S3-[AB]', 'P4', s)
-# Smart layout, 2026-12-24. Only the P4 page includes the offline recognizer.
-root = Path(__file__).resolve().parent
-model = (root.parent / 'android-app/res/raw/layout_features.bin').read_bytes()
-if model[:4] != b'LAY2':
-    raise ValueError('Invalid layout_features.bin')
-# The Android training tool writes each BMP title, key code, dimensions and 20x20 patch.
-# Build the web preset from those same records instead of maintaining a second key list.
-targets, patches, pos = [], bytearray(), 4
-while pos < len(model):
-    length, = unpack_from('>H', model, pos)
-    pos += 2
-    name = model[pos:pos+length].decode('utf-8')
-    pos += length
-    targets.append([name, *unpack_from('>hHHH', model, pos)])
-    pos += 8
-    patches.extend(model[pos:pos+400])
-    pos += 400
-if pos != len(model) or not targets or targets[-1][1] != -3:
-    raise ValueError('Incomplete calibration data')
-addon = (root / 'layout-ui.html').read_text(encoding='utf-8')
-addon = addon.replace('@@WORKER@@', (root / 'layout-worker.js').read_text(encoding='utf-8'))
-addon = addon.replace('@@TARGETS@@', json.dumps(targets)).replace('@@MODEL@@', b64encode(patches).decode('ascii'))
-assert s.count('</body>') == 1 and 'id="openBtn"' in s and 'id="undoBtn"' in s
-s = s.replace('</body>', addon + '\n</body>')
-os.makedirs(os.path.dirname(dst), exist_ok=True)
-if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != s:
-    open(dst, 'w', encoding='utf-8').write(s)
+write_page(s, dst)

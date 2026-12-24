@@ -122,7 +122,7 @@
         review();
         progress.hidden=true; preview.hidden=apply.hidden=false;
         title.textContent='暗區突圍 · 已識別 '+data.hits.length+' 項';
-        note.textContent='套用會替換編輯中的鍵位，可復原。保存或回遊戲時寫入開發板。'
+        note.textContent='套用會替換編輯中的鍵位，可復原。'+(P4?'保存或回遊戲時寫入開發板。':'按「保存」寫入開發板，馬上生效。')
           +(data.missing.length?' 未識別：'+data.missing.join('、'):'');
       };
       worker.postMessage({w,h,pixels,...JSON.parse($('#layoutPreset').textContent)},[pixels.buffer]);

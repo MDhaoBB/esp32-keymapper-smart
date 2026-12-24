@@ -597,7 +597,7 @@ let ctx = cv.getContext('2d'), W = 1, H = 1, OX = 0, OY = 0, CW = 1, CH = 1, dpr
 let edOpen = false, fitW = 1, fitH = 1, zoom = 1, panX = 0, panY = 0, vw = 1, vh = 1;
 const X = v => OX + v * W, Y = v => OY + v * H;
 const short = () => Math.min(W, H);
-const radius = n => Math.max(P4 ? 2 : 9, n.size * short());
+const radius = n => Math.max(2, n.size * short());
 const sprintR = () => P.sprintR(p) * H;
 
 function layout() {
@@ -692,7 +692,7 @@ function scene() {
     const l = X(p.lookX), t = Y(p.lookY), w = p.lookW * W, h = p.lookH * H;
     ctx.fillStyle = sel === LOOK ? 'rgba(66,165,245,.4)' : 'rgba(66,165,245,.2)'; ctx.fillRect(l, t, w, h);
     ctx.strokeStyle = '#42a5f5'; ctx.lineWidth = 2; ctx.strokeRect(l, t, w, h);
-    label('視角區域', l + w / 2, P4 ? t + Math.min(h / 2, fs) : t + h / 2, fs);
+    label('視角區域', l + w / 2, t + Math.min(h / 2, fs), fs);
     grip(l + w, t + h);
   }
   if (p.joyOn && p.joyRangeOn) {                     // 輪盤中心隨機出現的範圍
@@ -733,9 +733,9 @@ function scene() {
     lens(x, y, r, color);
     if (n === sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.stroke(); }
     const name = n.code ? P.keyName(n.code) : '?';
-    const units = P4 ? Array.from(name).reduce((sum,c)=>sum+(c.charCodeAt(0)>127?1:.62),0) : name.length*.62;
+    const units = Array.from(name).reduce((sum,c)=>sum+(c.charCodeAt(0)>127?1:.62),0);
     label(name, x, y, Math.min(fs, r * 2 * .9 / Math.max(1, units)));
-    if ((!P4 || r >= 12) && P.uses(p, n.code).length > 1) { // 小尺寸下避免遮住鍵名
+    if (r >= 12 && P.uses(p, n.code).length > 1) { // 小尺寸下避免遮住鍵名
       const k = r * .76;
       ctx.fillStyle = '#ffb867'; ctx.beginPath(); ctx.arc(x + k, y - k, 7, 0, 7); ctx.fill();
       ctx.fillStyle = '#14181d'; ctx.font = '700 11px sans-serif'; ctx.fillText('!', x + k, y - k + .5);
