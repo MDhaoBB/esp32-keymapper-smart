@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.diy.keymapper"
-    android:versionCode="60" android:versionName="3.0.9">
+    android:versionCode="61" android:versionName="3.0.9-layout.2">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
     <uses-feature android:name="android.hardware.usb.host" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -15,7 +16,7 @@
         <package android:name="com.diy.keymapper" />
         <package android:name="com.hyc.computer" />
     </queries>
-    <application android:label="HYA" android:icon="@drawable/icon" android:allowBackup="true"
+    <application android:label="HYA 识图版" android:icon="@drawable/icon" android:allowBackup="true"
         android:theme="@style/App">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
@@ -27,9 +28,17 @@
             </intent-filter>
             <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/usb_devices" />
         </activity>
+        <activity android:name=".LayoutActivity" android:exported="false" android:screenOrientation="sensorLandscape"
+            android:theme="@style/Hand" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <activity android:name=".HandActivity" android:exported="false" android:screenOrientation="sensorLandscape"
             android:theme="@style/Hand" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <service android:name=".OverlayService" android:exported="false" />
+        <activity android:name=".ScreenScan$Consent" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="com.diy.keymapper.layout.snapshot" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+        <service android:name=".ScreenScan$Grab" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <provider android:name=".ApkProvider" android:authorities="com.diy.keymapper.apk" android:exported="false" android:grantUriPermissions="true" />
         <provider android:name=".MoveProvider" android:authorities="com.diy.keymapper.move" android:exported="true" />
     </application>

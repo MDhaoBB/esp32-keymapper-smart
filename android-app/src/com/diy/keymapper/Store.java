@@ -61,6 +61,16 @@ final class Store {
 
     Profile current() { return profiles.get(selected); }
 
+    void addLayout(Profile p, boolean select) {
+        String base = p.name;
+        int serial = 1;
+        while (profiles.stream().anyMatch(old -> p.name.equals(old.name)))
+            p.name = base + " " + (++serial);
+        profiles.add(p);
+        if (select) selected = profiles.size() - 1;
+        save();
+    }
+
     /** 手機方向 -> 告訴 S3-B 的方向（加上觸控方向修正）。 */
     int turn(int rot) { return (rot + (touchTurn >= 0 ? touchTurn : measuredTurn)) & 3; }
 

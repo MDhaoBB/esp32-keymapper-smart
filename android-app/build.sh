@@ -8,7 +8,7 @@ KEY=../.tools/android/debug.keystore          # 換掉這個檔案後，手機�
 [ -f $KEY ] || keytool -genkeypair -keystore $KEY -storepass android -keypass android -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug" 2>/dev/null
 rm -rf build; mkdir -p build/gen build/classes
 # 換包名（Move.java）：平常編新包名；PKG=com.diy.keymapper ./build.sh 編舊包名的過渡版（固定 2.9.9，不再跟著升版）
-PKG=${PKG:-com.hyc.computer}; VER=()
+PKG=${PKG:-com.diy.keymapper.layout}; VER=()
 if [ "$PKG" = com.diy.keymapper ]; then VER=(--version-code 50 --version-name 2.9.9 --replace-version); fi
 sed "s/android:authorities=\"com\.diy\.keymapper/android:authorities=\"$PKG/" AndroidManifest.xml > build/AndroidManifest.xml
 # 測試版：TEST_FW_B=完整固件.bin TEST_NAME=2.7.7-測試1 ./build.sh，固件包進 APK，燒錄頁直接用它

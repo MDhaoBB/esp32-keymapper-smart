@@ -13,6 +13,7 @@ sdkconfig.old
 *.log
 *.jks
 *.keystore
+*.p12
 local.properties
 __pycache__/
 

@@ -114,7 +114,9 @@ final class Update {
     }
 
     /** 有這支手機裝得了的新版。系統太舊的不提醒，免得卡在裝不了的更新頁。 */
-    private boolean newer() { return info.optInt("code") > mine && !info.optString("path").isEmpty() && android.os.Build.VERSION.SDK_INT >= info.optInt("sdk"); }
+    // The separately signed variant cannot use upstream APKs. Keep firmware checks.
+    boolean separateBuild() { return "com.diy.keymapper.layout".equals(ctx.getPackageName()); }
+    private boolean newer() { return !separateBuild() && info.optInt("code") > mine && !info.optString("path").isEmpty() && android.os.Build.VERSION.SDK_INT >= info.optInt("sdk"); }
     /** 這次會裝成另一個 APP，不是蓋過這一個。 */
     boolean moving() { return newer() && !target.equals(ctx.getPackageName()); }
     boolean forced() { return newer() && mine < info.optInt("min"); }

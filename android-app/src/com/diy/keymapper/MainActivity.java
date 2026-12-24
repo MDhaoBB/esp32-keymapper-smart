@@ -560,6 +560,14 @@ public class MainActivity extends Activity implements UsbLink.Listener {
         gameSlot.addView(gameTile, new FrameLayout.LayoutParams(-1, -2));
         l.addView(gameSlot, Ui.lp(-1, -2, 0));
 
+        Button scan = ui.button("暗区突围 · 截图识别键位", false, () -> {
+            if (flash.state == Flash.RUNNING) { toast("請先等待燒錄結束"); return; }
+            startActivity(new Intent(this, LayoutActivity.class));
+        });
+        LinearLayout.LayoutParams scanParams = Ui.lp(-1, -2, 0);
+        scanParams.topMargin = ui.px(12);
+        l.addView(scan, scanParams);
+
         boolean allowed = Settings.canDrawOverlays(this), running = OverlayService.running;
         Intent service = new Intent(this, OverlayService.class);
         SlideToConfirm start = new SlideToConfirm(ui, allowed ? "滑動啟動懸浮球" : "滑動允許顯示懸浮窗", "正在啟動", "懸浮球已啟動", running && allowed, s -> {
@@ -1520,6 +1528,7 @@ public class MainActivity extends Activity implements UsbLink.Listener {
 
     private void aboutText() {
         if (aboutVersion == null) return;
+        if (update.separateBuild()) { aboutVersion.setText("识图独立版"); return; }
         aboutVersion.setText(update.checking ? "檢查中…" : update.available() ? "有新版 " + update.version() : update.checkError != null ? update.checkError + "，點一下重試" : "已是最新版");
         aboutVersion.setTextColor(update.available() ? ui.accent : ui.sub);
     }

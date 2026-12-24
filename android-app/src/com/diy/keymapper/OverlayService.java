@@ -85,6 +85,9 @@ public class OverlayService extends Service implements UsbLink.Listener {
     }
     private FrameLayout editor;
     private EditorView canvas;
+    private ScreenScan scan;
+    private FrameLayout scanLayer;
+    private int scanRotation;
     private LinearLayout panel;
     private ScrollView panelScroll;
     private GlassView panelBox;
@@ -128,6 +131,7 @@ public class OverlayService extends Service implements UsbLink.Listener {
             refreshBubble();
             Point now = new Point();
             display.getRealSize(now);
+            if (scan != null && display.getRotation() != scanRotation) dismissScan();
             if (editor != null && !now.equals(editSize)) { closeEditor(); openEditor(); }   // 編輯中轉屏：重新排版
         }
     };
@@ -152,6 +156,7 @@ public class OverlayService extends Service implements UsbLink.Listener {
         Display other = null;
         for (Display d : dm.getDisplays()) {
             if (d.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+            if (ScreenScan.DISPLAY.equals(d.getName())) continue;
             if (wired(d)) return d;
             if (other == null) other = d;
         }
@@ -425,7 +430,7 @@ public class OverlayService extends Service implements UsbLink.Listener {
         hideCursor();
         Profile p = store.current();
         display.getRealSize(editSize);
-        boolean narrow = editSize.x < 620 * dp;
+        boolean narrow = editSize.x < 700 * dp;
         // 狀態列和導航列在懸浮窗上層，會搶走觸控，所以按鈕要避開
         int top = systemSize("status_bar_height"), bottom = systemSize("navigation_bar_height");
         if (editSize.x < editSize.y) toast("目前是直屏。橫屏遊戲請先進入遊戲畫面再編輯");
@@ -445,8 +450,8 @@ public class OverlayService extends Service implements UsbLink.Listener {
         tools.addView(ui.iconButton(R.drawable.ic_swipe, "滑動", ui.text, () -> addNode(Profile.SWIPE)));
         tools.addView(ui.iconButton(R.drawable.ic_game, "多功能", ui.text, () -> addNode(Profile.MENU)));
         tools.addView(ui.iconButton(R.drawable.ic_bag, "背包", ui.text, () -> addNode(Profile.BAG)));
-        tools.addView(ui.iconButton(R.drawable.ic_stick, "輪盤", ui.text, () -> { p.joyOn = true; select(EditorView.JOYSTICK); }));
-        tools.addView(ui.iconButton(R.drawable.ic_eye, "視角", ui.text, () -> { p.lookOn = true; select(EditorView.LOOK); }));
+        tools.addView(ui.iconButton(R.drawable.ic_stick, "輪盤", ui.text, () -> { store.current().joyOn = true; select(EditorView.JOYSTICK); }));
+        tools.addView(ui.iconButton(R.drawable.ic_eye, "視角", ui.text, () -> { store.current().lookOn = true; select(EditorView.LOOK); }));
         undo = ui.iconButton(R.drawable.ic_undo, "復原", ui.text, this::undo);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         bp.topMargin = top + ui.px(4);
@@ -467,6 +472,10 @@ public class OverlayService extends Service implements UsbLink.Listener {
             });
         });
         flip.setContentDescription("把工具列移到畫面另一側");
+        if (editSize.x > editSize.y) {
+            LinearLayout scanButton = ui.iconButton(R.drawable.ic_phone, "自动识别当前页面", ui.accent, this::scanPage);
+            main.addView(scanButton);
+        }
         main.addView(undo);
         main.addView(flip);
         main.addView(ui.iconButton(R.drawable.ic_close, "關閉", ui.text, () -> closeEditor(true)));
@@ -550,6 +559,75 @@ public class OverlayService extends Service implements UsbLink.Listener {
         commit();
     }
 
+    private void scanPage() {
+        if (scan != null || closing != null || editor == null || panelShow.target != 0) return;
+        scanRotation = display.getRotation();
+        scan = new ScreenScan(this, editSize.x, editSize.y, new ScreenScan.Listener() {
+            @Override public void processing() {
+                canvas.setVisibility(View.INVISIBLE);
+                showScanActions("正在识别暗区突围按键…", null);
+            }
+
+            @Override public void complete(java.util.List<LayoutScan.Hit> hits, String error) {
+                int count = 0;
+                if (hits != null) for (LayoutScan.Hit hit : hits) if (hit.enabled) count++;
+                if (count < 4 || display.getRotation() != scanRotation) {
+                    dismissScan();
+                    toast(error != null ? error : "没有识别到足够的按键，请停在游戏自定义布局页重试，或从控制页选图");
+                    return;
+                }
+                Profile draft = LayoutScan.profile(hits, editSize.x, editSize.y, "暗区突围");
+                draft.rotation = store.turn(scanRotation);
+                canvas.showProfile(draft);
+                canvas.setVisibility(View.VISIBLE);
+                showScanActions("暗区突围 · 已识别 " + count + " 项", draft);
+            }
+        });
+        barShow.snap(0);
+        bubble.setVisibility(View.GONE);
+        scan.start();
+        if (scan != null) editor.setVisibility(View.INVISIBLE);
+    }
+
+    private void showScanActions(String message, Profile draft) {
+        if (scanLayer == null) {
+            scanLayer = new FrameLayout(this);
+            scanLayer.setClickable(true); // Preview must not edit the underlying profile.
+            editor.addView(scanLayer, new FrameLayout.LayoutParams(-1, -1));
+        }
+        scanLayer.removeAllViews();
+        LinearLayout actions = ui.line();
+        actions.setBackground(ui.round(ui.solid, 28));
+        actions.setPadding(ui.px(16), ui.px(4), ui.px(6), ui.px(4));
+        actions.addView(ui.text(message, 14, ui.text, true));
+        actions.addView(ui.plain("取消", ui.accent, this::dismissScan));
+        if (draft != null) actions.addView(ui.button("新建配置", true, () -> {
+            if (scan == null) return;
+            store.addLayout(draft, true);
+            history.clear();
+            last = snapshot(store.current());
+            dismissScan();
+            commit();
+            toast("已在手机新建 " + draft.name + "，尚未写入开发板");
+        }));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = systemSize("status_bar_height") + ui.px(6);
+        scanLayer.addView(actions, lp);
+        editor.setVisibility(View.VISIBLE);
+    }
+
+    private void dismissScan() {
+        if (scan == null) return;
+        scan.cancel();
+        scan = null;
+        if (scanLayer != null) editor.removeView(scanLayer);
+        scanLayer = null;
+        canvas.showProfile(store.current());
+        canvas.setVisibility(View.VISIBLE);
+        barShow.snap(1);
+        editor.setVisibility(View.VISIBLE);
+    }
+
     private int systemSize(String name) {
         int id = getResources().getIdentifier(name, "dimen", "android");
         return id > 0 ? getResources().getDimensionPixelSize(id) : (int) (28 * dp);
@@ -560,6 +638,7 @@ public class OverlayService extends Service implements UsbLink.Listener {
     /** animate：關閉鍵收起時，整個編輯畫面像液體一樣流回懸浮球；轉屏、停止服務時直接拿掉。 */
     private void closeEditor(boolean animate) {
         if (editor == null) return;
+        dismissScan();
         if (closing != null) { if (!animate) finishClose(false); return; }
         store.save();
         if (usb.boardKnown() && !usb.onBoard(store.current())) toast("修改已存在手機，還沒寫入 " + usb.name() + "。按「保存」才會生效");

@@ -15,7 +15,7 @@ final class EditorView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float dp;
     private final int[] loc = new int[2];
-    private final Profile p;
+    private Profile p;
     private final OnSelect onSelect;
     private final Runnable onMoved;
     private final int screenW, screenH;
@@ -32,6 +32,12 @@ final class EditorView extends View {
         onSelect = s;
         onMoved = moved;
         dp = getResources().getDisplayMetrics().density;
+    }
+
+    void showProfile(Profile profile) {
+        p = profile;
+        selected = drag = null;
+        invalidate();
     }
 
     // 螢幕比例 <-> 視窗內像素（視窗可能因瀏海而不從 0,0 開始）
@@ -87,11 +93,11 @@ final class EditorView extends View {
             }
             lens(c, x, y, r, color);
             if (n == selected) { stroke(Color.WHITE); c.drawCircle(x, y, r + 4 * dp, paint); }
-            text(c, n.code == 0 ? "?" : Keys.name(n.code), x, y);
+            text(c, n.code == 0 ? "?" : Keys.name(n.code), x, y, r);
             if (p.uses(n.code).size() > 1) {                // 同一個鍵還用在別處
-                float k = r * .76f;
-                fill(0xFFFFB867); c.drawCircle(x + k, y - k, 8 * dp, paint);
-                fill(0xFF14181D); paint.setTextSize(12 * dp); c.drawText("!", x + k, y - k + 4.2f * dp, paint);
+                float k = r * .76f, badge = Math.min(8 * dp, r * .35f);
+                fill(0xFFFFB867); c.drawCircle(x + k, y - k, badge, paint);
+                fill(0xFF14181D); paint.setTextSize(1.5f * badge); c.drawText("!", x + k, y - k + .525f * badge, paint);
             }
         }
         // 游標出現的位置：十字準星，可拖動
@@ -127,7 +133,7 @@ final class EditorView extends View {
     }
 
     /** 按鍵圓圈的半徑（像素），可在面板調整，對準遊戲裡的按鈕大小。 */
-    private float radius(Profile.Node n) { return Math.max(12 * dp, n.size * Math.min(screenW, screenH)); }   // 以短邊為準，直屏預覽時不會變大
+    private float radius(Profile.Node n) { return Math.max(3 * dp, n.size * Math.min(screenW, screenH)); }   // 只在 pick 裡擴大點選範圍
 
     private float sprintR() { return p.sprintR() * screenH; }
 
@@ -172,12 +178,15 @@ final class EditorView extends View {
         fill(0xFF0071E3); c.drawCircle(x, y, 6 * dp, paint);
     }
     private void text(Canvas c, String s, float x, float y) {
+        text(c, s, x, y, 18 * dp);
+    }
+    private void text(Canvas c, String s, float x, float y, float r) {
         fill(Color.WHITE);
-        paint.setTextSize((s.length() > 3 ? 11 : 14) * dp);
+        paint.setTextSize(Math.min(r * 1.2f, (s.length() > 3 ? 11 : 14) * dp));
         float w = paint.measureText(s);                   // 縮小的按鍵圈裡字也要放得下
-        if (w > 0) paint.setTextSize(paint.getTextSize() * Math.min(1, Math.max(.6f, 30 * dp / w * .9f)));
+        if (w > 1.55f * r) paint.setTextSize(paint.getTextSize() * 1.55f * r / w);
         paint.setShadowLayer(3 * dp, 0, dp / 2, 0xB3000000);   // 清玻璃底下是遊戲畫面，字靠陰影分開
-        c.drawText(s, x, y + 5 * dp, paint);
+        c.drawText(s, x, y - (paint.ascent() + paint.descent()) / 2, paint);
         paint.clearShadowLayer();
     }
 
