@@ -79,7 +79,9 @@ java -cp checks com.diy.keymapper.LayoutCheck reference.jpg --test other.jpg
 
 网页使用 Web Worker 与安卓共用的 LAY1 样本，不向远程服务发送图片。四个 F 和两个 B 为多点绑定，不是按当前场景自动切换。少于四项匹配不允许套用；漏识别和缺样本的动作需要用原编辑器手动补。圆圈为编辑辅助，普通按键的显示大小不写入板子协议，重新读取后可能改变。
 
-在 ESP-IDF 5.5.6 环境从仓库根目录运行 `idf.py -C p4-single build`。只验证前端可用以下命令，需 Python 3、Node.js 和 Playwright：
+在 GitHub 的 Actions 页面选择 **Build P4 Smart**，手动运行 main 分支。成功后在该次运行的 Artifacts 中下载 P4-Smart 压缩包。此工作流只构建，不发布或刷写。合并镜像包含引导程序和分区表，不是单独的应用分区文件。确认板型、芯片版本及备份前不要刷写。
+
+本地构建可在 ESP-IDF 5.5.6 环境从仓库根目录运行 `idf.py -C p4-single build`。只验证前端可用以下命令，需 Python 3、Node.js 和 Playwright：
 
 ```sh
 python p4-single/web_p4.py touch-side/web/CHY.html p4-single/build/web/CHY.html
