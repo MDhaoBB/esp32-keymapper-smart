@@ -37,7 +37,9 @@ public final class LayoutCheck {
         Profile p=LayoutScan.profile(hits,w,h,"Test");
         check(p.nodes.size()>=required,"too few nodes");
         check(p.nodes.stream().filter(a->a.code==9).count()==4,"four F positions");
-        check(p.joyOn && p.sprintOn && p.lookOn,"joystick/sprint/look");
+        check(p.joyOn && p.sprintOn && !p.sprintToggle && p.lookOn,"joystick/sprint/look");
+        check(p.sprintY()*h<578*h/1080f && p.sprintY()*h>474*h/1080f,"sprint between threshold and lock");
+        check(p.nodes.stream().noneMatch(n->n.code==0xe1 || n.code==0xe5),"no Shift node");
         check(p.nodes.size()<=Profile.MAX_NODES,"board capacity");
         Profile roundTrip=Profile.fromBytes(p.toBytes());
         check(roundTrip!=null && roundTrip.nodes.size()==p.nodes.size(),"serialization");
@@ -75,7 +77,11 @@ public final class LayoutCheck {
             try(DataOutputStream out=new DataOutputStream(Files.newOutputStream(model))) {
                 out.writeInt(LayoutScan.MAGIC);
                 for(LayoutScan.Target t:LayoutScan.PRESET)
-                    if(t.patchW>0) for(int gray:f.sample(t)) out.writeByte(gray);
+                    if(t.patchW>0) {
+                        out.writeUTF(t.title); out.writeShort(t.key);
+                        out.writeShort(t.patchW); out.writeShort(t.patchH); out.writeShort(t.diameter);
+                        for(int gray:f.sample(t)) out.writeByte(gray);
+                    }
             }
         }
         List<LayoutScan.Hit> base=scan("reference",input.clone(),W,H);
@@ -117,9 +123,19 @@ public final class LayoutCheck {
             List<LayoutScan.Hit> negative=scan("non-layout",other.getRGB(0,0,ow,oh,null,0,ow),ow,oh);
             check(negative.stream().filter(a->a.enabled).count()<4,"non-layout must not be imported");
         }
-        validate(base,W,H,25);
+        validate(base,W,H,34);
+        Profile mapped=LayoutScan.profile(base,W,H,"Test");
+        check(mapped.uses(0x15).size()==1,"reload must not also prime grenade");
+        for (int[] pos:new int[][]{{0x1b,690,487},{0x0a,1590,994},{0x15,1736,905},
+                {0x17,2152,503},{0x0f,2232,611},{0x18,2025,208},{0x11,2176,421}})
+            check(mapped.nodes.stream().anyMatch(n->n.code==pos[0] &&
+                    Math.hypot(n.x*W-pos[1],n.y*H-pos[2])<8),"key "+pos[0]);
+        int[] unlocked=input.clone();
+        for(int y=360;y<490;y++) java.util.Arrays.fill(unlocked,y*W+430,y*W+565,0xff242628);
+        List<LayoutScan.Hit> noLock=scan("missing lock",unlocked,W,H);
+        check(noLock.get(0).enabled && !noLock.get(1).enabled,"no guessing sprint without lock");
         validate(scaled,w,h,19);
-        for(LayoutScan.Hit a:base) if(a.target.patchW>0)
+        for(LayoutScan.Hit a:base) if(a.target.patchW>0 && a.target.key!=LayoutScan.RUN)
             check(a.enabled && Math.hypot(a.x*W-a.target.x,a.y*H-a.target.y)<10,"reference "+a.target.title);
         System.out.println("OK");
     }

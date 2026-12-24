@@ -25,6 +25,7 @@
     <button id="layoutApply" class="btn main" hidden>套用鍵位</button>
   </div>
 </dialog>
+<script type="application/json" id="layoutPreset">{"targets":@@TARGETS@@,"model":"@@MODEL@@"}</script>
 <script type="text/plain" id="layoutWorker">@@WORKER@@</script>
 <script>
 (() => {
@@ -65,7 +66,7 @@
     const joy=hits.find(m=>m.code===-1), run=hits.find(m=>m.code===-2);
     if (joy) {
       Object.assign(next,{joyOn:true,joyX:joy.x,joyY:joy.y,joyR:joy.r});
-      if (run) Object.assign(next,{sprintOn:true,sprintReach:(joy.y-run.y)/joy.r,sprintSize:run.r});
+      if (run) Object.assign(next,{sprintOn:true,sprintToggle:false,sprintReach:(joy.y-run.y)/joy.r,sprintSize:run.r});
     }
     for (const m of hits) if (m.code>0) next.nodes.push({...P.node(P.HOLD,m.code,m.x,m.y),size:m.r});
     return next;
@@ -124,7 +125,7 @@
         note.textContent='套用會替換編輯中的鍵位，可復原。保存或回遊戲時寫入開發板。'
           +(data.missing.length?' 未識別：'+data.missing.join('、'):'');
       };
-      worker.postMessage({w,h,pixels,model:'@@MODEL@@'},[pixels.buffer]);
+      worker.postMessage({w,h,pixels,...JSON.parse($('#layoutPreset').textContent)},[pixels.buffer]);
     } catch (_) { fail('無法讀取截圖，請嘗試原始 PNG 或 JPG。'); }
   };
 })();

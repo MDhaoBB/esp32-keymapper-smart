@@ -1,17 +1,5 @@
-// Browser counterpart of LayoutScan.java. LAY1 patches follow PRESET order.
+// Browser counterpart of LayoutScan.java. web_p4.py embeds the shared LAY2 preset.
 'use strict';
-const targets = [
-  ['移動輪盤', -1,298,298,286], ['衝刺', -2,60,61,98],
-  ['蹲下',6,122,109,226], ['瞄準',241,164,164,224], ['開火',240,150,150,228],
-  ['跳躍',44,76,98,142], ['趴下',29,110,63,148], ['左探頭',20,68,86,124],
-  ['右探頭',8,68,86,124], ['靜步',57,66,56,86], ['換彈',21,88,88,88],
-  ['地圖',16,72,58,90], ['背包',43,77,81,128], ['標記',242,43,46,64],
-  ['快速投擲',10,73,72,110], ['雷射',23,49,46,66],
-  ['場景交互',9,64,55,76], ['搜索容器',9,61,59,76], ['駕駛',9,66,61,76], ['乘坐',9,62,61,76],
-  ['主武器',30,87,38,96], ['第二武器',31,174,38,96], ['手槍',32,62,38,95],
-  ['開火模式',5,132,36,50], ['副位開火模式',5,132,36,50],
-  ['切換倍率',243,57,53,88], ['檢查彈匣',244,77,83,106]
-];
 const indices = Int32Array.from({length:49}, (_, i) => (i/7|0)*60 + i%7*3);
 function offsets(stride, w, h) {
   return Int32Array.from({length:400}, (_,i) =>
@@ -103,9 +91,9 @@ function find(frame, small, factor, target, patch) {
   }
   return {title:target[0],code,x:best.x/frame.w,y:best.y/frame.h,r:.82*d*best.scale/(2*frame.h),score:best.value};
 }
-self.onmessage=({data:{pixels,w,h,model}})=>{
+self.onmessage=({data:{pixels,w,h,model,targets}})=>{
   const raw=atob(model);
-  if (!raw.startsWith('LAY1') || raw.length!==4+targets.length*400) throw Error('LAY1');
+  if (raw.length!==targets.length*400) throw Error('LAY2');
   const lum=new Uint8Array(w*h);
   for (let i=0;i<lum.length;i++) lum[i]=(pixels[i*4]*3+pixels[i*4+1]*5+pixels[i*4+2]*2)/10;
   const frame={w,h,lum};
@@ -120,7 +108,7 @@ self.onmessage=({data:{pixels,w,h,model}})=>{
   }
   const matches=[];
   targets.forEach((target,i)=>{
-    const patch=Uint8Array.from(raw.slice(4+i*400,404+i*400), c=>c.charCodeAt(0));
+    const patch=Uint8Array.from(raw.slice(i*400,400+i*400), c=>c.charCodeAt(0));
     const hit=find(frame,small,factor,target,patch);
     if (hit) matches.push(hit);
     postMessage({progress:(i+1)/targets.length});
@@ -129,10 +117,16 @@ self.onmessage=({data:{pixels,w,h,model}})=>{
   for (const m of matches.sort((a,b)=>b.score-a.score)) {
     if (!hits.some(n=>Math.hypot((n.x-m.x)*w,(n.y-m.y)*h)<Math.min(n.r,m.r)*h)) hits.push(m);
   }
-  const joy=hits.find(m=>m.code===-1), run=hits.find(m=>m.code===-2);
+  const joy=hits.find(m=>m.code===-1), run=hits.find(m=>m.code===-2), lock=hits.find(m=>m.code===-3);
+  if (lock) hits.splice(hits.indexOf(lock),1);
   if (run) {
-    const reach=joy && (joy.y-run.y)/joy.r;
-    if (!joy || Math.abs(joy.x-run.x)*w>run.r*h || reach<1.1 || reach>8) hits.splice(hits.indexOf(run),1);
+    // Same guarded hold-Shift travel as LayoutScan.calibrate; never tap the lock.
+    const threshold=joy && joy.y-run.y, limit=joy && lock && joy.y-lock.y-lock.r/.82;
+    const reach=joy && Math.round((threshold+limit)*50/joy.r)/100;
+    if (!joy || !lock || Math.abs(joy.x-run.x)*w>run.r*h || Math.abs(joy.x-lock.x)*w>lock.r*h
+        || threshold<=joy.r || reach<1.1 || reach>8 || reach*joy.r*.90<=threshold || reach*joy.r*1.10>=limit)
+      hits.splice(hits.indexOf(run),1);
+    else { run.x=joy.x; run.y=joy.y-reach*joy.r; }
   }
-  postMessage({hits,missing:targets.map(t=>t[0]).filter(t=>!hits.some(m=>m.title===t))});
+  postMessage({hits,missing:targets.filter(t=>t[1]!==-3).map(t=>t[0]).filter(t=>!hits.some(m=>m.title===t))});
 };

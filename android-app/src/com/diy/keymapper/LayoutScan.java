@@ -11,8 +11,8 @@ import java.util.List;
 
 /** Offline, single-frame preset. Has no Android or board dependencies. */
 final class LayoutScan {
-    static final int GRID = 20, MAGIC = 0x4c415931;
-    static final int JOY = -1, RUN = -2;
+    static final int GRID = 20, MAGIC = 0x4c415932;
+    static final int JOY = -1, RUN = -2, LOCK = -3;
     static final float INSET = .82f;
     static final class Target {
         final String title;
@@ -27,7 +27,7 @@ final class LayoutScan {
     // The runtime searches the whole frame, not a region around these centers.
     static final Target[] PRESET = {
         new Target("移動輪盤", JOY, 498,791,298,298,286),
-        new Target("衝刺", RUN, 498,425,60,61,98),
+        new Target("按住 Shift 奔跑", RUN, 498,578,38,49,72),
         new Target("蹲下", 0x06, 183,138,122,109,226),
         new Target("瞄準", Keys.MOUSE_RIGHT, 424,135,164,164,224),
         new Target("開火", Keys.MOUSE_LEFT, 1992,792,150,150,228),
@@ -40,7 +40,7 @@ final class LayoutScan {
         new Target("地圖", 0x10, 99,810,72,58,90),
         new Target("背包", 0x2b, 226,968,77,81,128),
         new Target("標記", Keys.MOUSE_MIDDLE, 812,506,43,46,64),
-        new Target("快速投擲", 0x0a, 690,487,73,72,110),
+        new Target("拔銷溫雷", 0x1b, 690,487,73,72,110),
         new Target("雷射", 0x17, 2152,503,49,46,66),
         new Target("場景交互", 0x09, 1340,556,64,55,76),
         new Target("搜索容器", 0x09, 1340,652,61,59,76),
@@ -53,11 +53,18 @@ final class LayoutScan {
         new Target("副位開火模式", 0x05, 1380,908,132,36,50),
         new Target("切換倍率", Keys.MOUSE_BACK, 706,311,57,53,88),
         new Target("檢查彈匣", Keys.MOUSE_FORWARD, 1864,1003,77,83,106),
-        // No unambiguous icon in the sample. Never guess a position.
+        new Target("使用當前投擲物", 0x0a,1590,994,92,44,96),
+        new Target("快速壓彈", 0x19,946,504,72,78,100),
+        new Target("展開兩腳架", 0x0e,1824,879,62,60,77),
+        new Target("戰術手電", 0x0f,2232,611,56,52,69),
+        new Target("頭盔目鏡 / 熱成像", 0x11,2176,421,56,52,68),
+        new Target("檢視武器", 0x18,2025,208,55,50,68),
+        new Target("處決", 0x1c,1939,622,76,94,98),
+        new Target("地面物品列表", 0x12,1627,347,53,49,68),
+        new Target("隊伍指令", 0x0b,1831,313,54,58,80),
         new Target("近戰武器", 0x21,0,0,0,0,94),
-        new Target("檢視武器", 0x18,0,0,0,0,76),
-        new Target("開關面罩", 0x11,0,0,0,0,74),
-        new Target("拔銷", 0x15,0,0,0,0,84)
+        // Calibration only. Never offer the auto-run lock as an editable button.
+        new Target("自動衝刺鎖定區", LOCK,498,425,60,61,98)
     };
 
     static final class Hit {
@@ -77,6 +84,7 @@ final class LayoutScan {
         Hit run = null;
         for (Hit hit : hits) {
             if (!hit.enabled) continue;
+            if (hit.target.key == LOCK) continue;
             if (hit.target.key == JOY) {
                 p.joyOn = true; p.joyX = hit.x; p.joyY = hit.y; p.joyR = hit.r;
             } else if (hit.target.key == RUN) {
@@ -90,7 +98,7 @@ final class LayoutScan {
         if (run != null && p.joyOn) {
             float reach = (p.joyY - run.y) / p.joyR;
             if (reach >= 1.1f && reach <= 8) {
-                p.sprintOn = true; p.sprintReach = reach; p.sprintSize = run.r;
+                p.sprintOn = true; p.sprintToggle = false; p.sprintReach = reach; p.sprintSize = run.r;
             }
         }
         return p;
@@ -297,6 +305,9 @@ final class LayoutScan {
             Hit hit = new Hit(t);
             hits.add(hit);
             if (t.patchW == 0) continue;
+            if (!in.readUTF().equals(t.title) || in.readShort()!=t.key || in.readUnsignedShort()!=t.patchW
+                    || in.readUnsignedShort()!=t.patchH || in.readUnsignedShort()!=t.diameter)
+                throw new IOException("識別樣本與鍵位不符");
             int[] patch = new int[GRID*GRID];
             for (int i=0; i<patch.length; i++) patch[i] = in.readUnsignedByte();
             List<Peak> peaks = find(image,small,factor,t,new Pattern(patch));
@@ -322,10 +333,24 @@ final class LayoutScan {
                 }
             }
         }
-        Hit joy = hits.get(0), sprint = hits.get(1);
-        if (!joy.enabled || Math.abs(joy.x-sprint.x)*image.w > sprint.r*image.h
-                || (joy.y-sprint.y)/joy.r < 1.1f || (joy.y-sprint.y)/joy.r > 8) sprint.enabled = false;
-        if (sprint.enabled) sprint.x = joy.x;
+        Hit lock = hits.remove(hits.size()-1);
+        calibrate(hits.get(0),hits.get(1),lock,image.w,image.h);
         return hits;
+    }
+
+    // Aim between the walk/run threshold (03) and the bottom edge of the lock (02).
+    // Leave headroom for the mapper's varying stick travel and wire quantization.
+    static void calibrate(Hit joy, Hit run, Hit lock, int w, int h) {
+        float threshold = joy.y-run.y, limit = joy.y-lock.y-lock.r/INSET;
+        float reach = Math.round((threshold+limit)*50/joy.r)/100f;
+        if (!joy.enabled || !run.enabled || !lock.enabled
+                || Math.abs(joy.x-run.x)*w > run.r*h || Math.abs(joy.x-lock.x)*w > lock.r*h
+                || threshold <= joy.r || reach<1.1f || reach>8
+                || reach*joy.r*.90f <= threshold || reach*joy.r*1.10f >= limit) {
+            run.enabled = false;
+            return;
+        }
+        run.x=joy.x;
+        run.y=joy.y-reach*joy.r;
     }
 }

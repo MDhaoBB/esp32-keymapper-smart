@@ -1,20 +1,21 @@
 // Run from the repository root after web_p4.py. No board or external HTTP needed.
 const { chromium, webkit } = require('playwright');
-const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const root = 'touch-side/web/';
 const html = 'p4-single/build/web/CHY.html';
-const model = [...fs.readFileSync('android-app/res/raw/layout_features.bin').subarray(4)];
-const coords = [[498,791],[498,425],[183,138],[424,135],[1992,792],[2197,746],[2165,920],
+const coords = [[498,791],[498,578],[183,138],[424,135],[1992,792],[2197,746],[2165,920],
   [1746,392],[1923,392],[2075,407],[1736,905],[99,810],[226,968],[812,506],[690,487],
   [2152,503],[1340,556],[1340,652],[1594,562],[1594,658],[1125,996],[1381,996],
-  [933,996],[1124,908],[1380,908],[706,311],[1864,1003]];
+  [933,996],[1124,908],[1380,908],[706,311],[1864,1003],
+  [1590,994],[946,504],[1824,879],[2232,611],[2176,421],[2025,208],
+  [1939,622],[1627,347],[1831,313],[498,425]];
 
 // Synthetic diagnostic sheet from the shared descriptors, not a real screenshot.
 async function sheet(page, variant) {
-  const src = await page.evaluate(({coords,model,variant})=>{
-    const targets = JSON.parse(document.querySelector('#layoutWorker').textContent
-      .split('const targets = ')[1].split(';')[0].replaceAll("'", '"'));
+  const src = await page.evaluate(({coords,variant})=>{
+    const preset = JSON.parse(document.querySelector('#layoutPreset').textContent);
+    const targets=preset.targets, model=Uint8Array.from(atob(preset.model),c=>c.charCodeAt(0));
+    if (coords.length!==targets.length) throw Error('Fixture out of date');
     const c=document.createElement('canvas');
     c.width=2412; c.height=1080;
     const gc=c.getContext('2d');
@@ -25,6 +26,7 @@ async function sheet(page, variant) {
     gc.imageSmoothingEnabled=false;
     if (variant!=='blank') coords.forEach(([x,y],i)=>{
       let [,,w,h]=targets[i];
+      if (variant==='missingLock' && targets[i][1]===-3) return;
       if (variant==='moved' && i===4) { x=1390; y=338; }
       if (variant==='moved' && i===2) { w*=.75; h*=.75; }
       for (let j=0;j<400;j++) {
@@ -35,7 +37,7 @@ async function sheet(page, variant) {
       gc.drawImage(tile,x-w/2,y-h/2,w,h);
     });
     return c.toDataURL();
-  },{coords,model,variant});
+  },{coords,variant});
   return {name:variant+'.png',mimeType:'image/png',buffer:Buffer.from(src.split(',')[1],'base64')};
 }
 
@@ -73,12 +75,17 @@ async function run(engine,viewport) {
     await scan();
     assert.equal(await page.isVisible('#layoutApply'),false);
     await page.click('#layoutCancel');
+    await upload(await sheet(page,'missingLock'));
+    await scan();
+    assert.match(await page.innerText('#layoutNote'),/Shift/);
+    await page.click('#layoutCancel');
     await upload(process.argv[2]||await sheet(page,'base'));
     const before=await page.evaluate(()=>snapshot());
     await page.click('#layoutScan');
     await page.click('#layoutCancel');
     await scan();
     assert(await page.isVisible('#layoutApply'));
+    assert.match(await page.innerText('#layoutTitle'),/36 項/);
     assert(await page.evaluate(()=>{
       const c=document.querySelector('#layoutPreview');
       const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
@@ -88,10 +95,19 @@ async function run(engine,viewport) {
     await page.click('#layoutCancel');
     assert.equal(await page.evaluate(()=>snapshot()),before);
     await upload(await sheet(page,'moved'));
+    await page.evaluate(()=>{p.sprintToggle=true;});
+    const previous=await page.evaluate(()=>snapshot());
     await scan();
     await page.click('#layoutApply');
     const current=await page.evaluate(()=>p);
-    assert(current.joyOn && current.sprintOn && current.lookOn);
+    assert(current.joyOn && current.sprintOn && !current.sprintToggle && current.lookOn);
+    const travel=current.joyR*current.sprintReach*1080;
+    assert(travel*.9>213 && travel*1.1<317);
+    assert.equal(current.nodes.length,34);
+    assert.equal(current.nodes.filter(n=>n.code===21).length,1);
+    for (const [code,x,y] of [[27,690,487],[10,1590,994],[21,1736,905],[25,946,504],
+        [14,1824,879],[15,2232,611],[17,2176,421],[24,2025,208],[28,1939,622],[18,1627,347],[11,1831,313]])
+      assert(current.nodes.some(n=>n.code===code && Math.hypot(n.x*2412-x,n.y*1080-y)<8),'key '+code);
     assert.equal(current.nodes.filter(n=>n.code===9).length,4);
     const fire=current.nodes.find(n=>n.code===240), crouch=current.nodes.find(n=>n.code===6);
     assert(Math.abs(fire.x*2412-1390)<6 && Math.abs(fire.y*1080-338)<6);
@@ -99,7 +115,7 @@ async function run(engine,viewport) {
     assert(Math.abs(fire.size*2160-228*.82)<12);
     assert.equal(writes.length,0);
     await page.evaluate(()=>undo());
-    assert.equal(await page.evaluate(()=>snapshot()),before);
+    assert.equal(await page.evaluate(()=>snapshot()),previous);
     await page.evaluate(()=>document.querySelector('#layoutTool').click());
     await page.waitForSelector('#layoutApply',{timeout:90000});
     await page.click('#layoutApply');
