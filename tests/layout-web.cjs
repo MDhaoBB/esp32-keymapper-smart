@@ -1,0 +1,117 @@
+// Run from the repository root after web_p4.py. No board or external HTTP needed.
+const { chromium, webkit } = require('playwright');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const root = 'touch-side/web/';
+const html = 'p4-single/build/web/CHY.html';
+const model = [...fs.readFileSync('android-app/res/raw/layout_features.bin').subarray(4)];
+const coords = [[498,791],[498,425],[183,138],[424,135],[1992,792],[2197,746],[2165,920],
+  [1746,392],[1923,392],[2075,407],[1736,905],[99,810],[226,968],[812,506],[690,487],
+  [2152,503],[1340,556],[1340,652],[1594,562],[1594,658],[1125,996],[1381,996],
+  [933,996],[1124,908],[1380,908],[706,311],[1864,1003]];
+
+// Synthetic diagnostic sheet from the shared descriptors, not a real screenshot.
+async function sheet(page, variant) {
+  const src = await page.evaluate(({coords,model,variant})=>{
+    const targets = JSON.parse(document.querySelector('#layoutWorker').textContent
+      .split('const targets = ')[1].split(';')[0].replaceAll("'", '"'));
+    const c=document.createElement('canvas');
+    c.width=2412; c.height=1080;
+    const gc=c.getContext('2d');
+    gc.fillStyle='#242628'; gc.fillRect(0,0,c.width,c.height);
+    const tile=document.createElement('canvas');
+    tile.width=tile.height=20;
+    const g=tile.getContext('2d');
+    gc.imageSmoothingEnabled=false;
+    if (variant!=='blank') coords.forEach(([x,y],i)=>{
+      let [,,w,h]=targets[i];
+      if (variant==='moved' && i===4) { x=1390; y=338; }
+      if (variant==='moved' && i===2) { w*=.75; h*=.75; }
+      for (let j=0;j<400;j++) {
+        const n=model[i*400+j];
+        g.fillStyle='rgb('+[n,n,n].join(',')+')';
+        g.fillRect(j%20,j/20|0,1,1);
+      }
+      gc.drawImage(tile,x-w/2,y-h/2,w,h);
+    });
+    return c.toDataURL();
+  },{coords,model,variant});
+  return {name:variant+'.png',mimeType:'image/png',buffer:Buffer.from(src.split(',')[1],'base64')};
+}
+
+async function run(engine,viewport) {
+  const browser=await engine.launch();
+  try {
+    const page=await browser.newPage({viewport,hasTouch:true,isMobile:true});
+    const errors=[], writes=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
+    await page.route('http://board.test/**',route=>{
+      const req=route.request(), path=new URL(req.url()).pathname;
+      if (path==='/CHY.html') return route.fulfill({path:html,contentType:'text/html; charset=utf-8'});
+      if (path==='/profile.js' || path==='/hand.js') return route.fulfill({path:root+path.slice(1),contentType:'application/javascript'});
+      if (req.method()==='POST') {
+        writes.push({path,body:req.postDataBuffer()});
+        return route.fulfill({json:{result:1,r:0}});
+      }
+      if (path==='/api/info') return route.fulfill({json:{ios:1}});
+      if (path==='/api/poll') return route.fulfill({json:{s:0,k:[],f:7,t:[],c:[0],r:0,i:1,n:1}});
+      return route.fulfill({body:'',headers:{'X-Rev':'0','X-Look-Mode':'1'}});
+    });
+    await page.goto('http://board.test/CHY.html');
+    await page.waitForFunction(()=>rev===0);
+    async function upload(file) {
+      await page.evaluate(()=>{ window.prior=shot; });
+      await page.setInputFiles('#file',file);
+      await page.waitForFunction(()=>shot && shot!==window.prior,null,{timeout:5000});
+    }
+    async function scan() {
+      await page.click('#layoutScan');
+      await page.waitForSelector('#layoutProgress',{state:'hidden',timeout:90000});
+      console.log(engine.name(),await page.innerText('#layoutDialog'));
+    }
+    await upload(await sheet(page,'blank'));
+    await scan();
+    assert.equal(await page.isVisible('#layoutApply'),false);
+    await page.click('#layoutCancel');
+    await upload(process.argv[2]||await sheet(page,'base'));
+    const before=await page.evaluate(()=>snapshot());
+    await page.click('#layoutScan');
+    await page.click('#layoutCancel');
+    await scan();
+    assert(await page.isVisible('#layoutApply'));
+    assert(await page.evaluate(()=>{
+      const c=document.querySelector('#layoutPreview');
+      const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      return rgba.some((v,i)=>i%4===0 && v>160 && v>rgba[i+1]*1.4);
+    }));
+    await page.screenshot({path:'p4-single/build/'+engine.name()+'.png'});
+    await page.click('#layoutCancel');
+    assert.equal(await page.evaluate(()=>snapshot()),before);
+    await upload(await sheet(page,'moved'));
+    await scan();
+    await page.click('#layoutApply');
+    const current=await page.evaluate(()=>p);
+    assert(current.joyOn && current.sprintOn && current.lookOn);
+    assert.equal(current.nodes.filter(n=>n.code===9).length,4);
+    const fire=current.nodes.find(n=>n.code===240), crouch=current.nodes.find(n=>n.code===6);
+    assert(Math.abs(fire.x*2412-1390)<6 && Math.abs(fire.y*1080-338)<6);
+    assert(Math.abs(crouch.size*2160-226*.75*.82)<12);
+    assert(Math.abs(fire.size*2160-228*.82)<12);
+    assert.equal(writes.length,0);
+    await page.evaluate(()=>undo());
+    assert.equal(await page.evaluate(()=>snapshot()),before);
+    await page.evaluate(()=>document.querySelector('#layoutTool').click());
+    await page.waitForSelector('#layoutApply',{timeout:90000});
+    await page.click('#layoutApply');
+    assert.equal(writes.length,0);
+    await page.evaluate(()=>save());
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].path,'/api/profile');
+    assert.equal(await page.evaluate(b=>P.fromBytes(new Uint8Array(b)).nodes.length,[...writes[0].body]),current.nodes.length);
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+}
+(async()=>{
+  await run(webkit,{width:390,height:844});
+  await run(chromium,{width:1180,height:820});
+})().catch(e=>{console.error(e);process.exitCode=1;});

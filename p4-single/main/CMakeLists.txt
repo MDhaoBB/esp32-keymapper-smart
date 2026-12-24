@@ -11,7 +11,10 @@ endif()
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND NOT KM_NO_PHONE)
     execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../web_p4.py" "${CMAKE_CURRENT_SOURCE_DIR}/${T}/CHY.html" "${W}/CHY.html"
                     COMMAND_ERROR_IS_FATAL ANY)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${T}/CHY.html" "${CMAKE_CURRENT_SOURCE_DIR}/../web_p4.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${CMAKE_CURRENT_SOURCE_DIR}/${T}/CHY.html" "${CMAKE_CURRENT_SOURCE_DIR}/../web_p4.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/../layout-worker.js" "${CMAKE_CURRENT_SOURCE_DIR}/../layout-ui.html"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/../../android-app/res/raw/layout_features.bin")
 endif()
 # 8K 滑鼠實驗版：idf.py -B build-8k -DKM_8K=1 build。高速口改用 TinyUSB 當主機（input_8k.c 取代 kminput.c），不鎖全速
 if(KM_8K)

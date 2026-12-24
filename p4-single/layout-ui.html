@@ -1,0 +1,131 @@
+<style>
+#layoutScan { color: var(--accent); width: 100%; margin-top: 10px; }
+#layoutDialog { background: var(--card); color: var(--text); padding: 16px; border: 0; border-radius: 18px;
+  width: min(94%, 960px); max-width: 96%; max-height: 92vh; max-height: 92dvh; overflow: auto; }
+#layoutDialog::backdrop { background: rgba(0,0,0,.6); }
+#layoutTitle { font-size: 17px; margin: 0; }
+#layoutNote { font-size: 14px; color: var(--sub); margin: 8px 0 0; }
+#layoutProgress { width: 100%; accent-color: var(--accent); margin-top: 12px; }
+#layoutPreview { display: block; width: 100%; max-height: 55vh; max-height: 55dvh;
+  object-fit: contain; margin-top: 12px; background: #111; border-radius: 8px; }
+@media (max-height: 500px) {
+  #layoutDialog { padding: 10px 16px; }
+  #layoutPreview { max-height: 43vh; max-height: 43dvh; margin-top: 6px; }
+  #layoutDialog .btns { margin-top: 8px; }
+  #layoutDialog .btn { height: 40px; }
+}
+</style>
+<dialog id="layoutDialog" aria-labelledby="layoutTitle">
+  <h2 id="layoutTitle" aria-live="polite"></h2>
+  <progress id="layoutProgress" max="1" aria-label="識別進度"></progress>
+  <canvas id="layoutPreview" hidden></canvas>
+  <p id="layoutNote"></p>
+  <div class="btns">
+    <button id="layoutCancel" class="btn">取消</button>
+    <button id="layoutApply" class="btn main" hidden>套用鍵位</button>
+  </div>
+</dialog>
+<script type="text/plain" id="layoutWorker">@@WORKER@@</script>
+<script>
+(() => {
+  const dialog=$('#layoutDialog'), preview=$('#layoutPreview'), apply=$('#layoutApply');
+  const title=$('#layoutTitle'), note=$('#layoutNote'), progress=$('#layoutProgress');
+  const homeBtn=el('button',{className:'btn',id:'layoutScan'});
+  homeBtn.innerHTML=icon('zoom')+'暗區突圍 · 智能識別';
+  $('#openBtn').parentElement.after(homeBtn);
+  const tool=el('button',{id:'layoutTool'});
+  tool.innerHTML=icon('zoom')+'智能識別';
+  $('#undoBtn').before(tool);
+
+  let worker, url, timer, draft, source, before, revision;
+  function stop() {
+    clearTimeout(timer);
+    if (worker) worker.terminate();
+    if (url) URL.revokeObjectURL(url);
+    worker=url=null;
+  }
+  function close() {
+    stop();
+    draft=source=null;
+    preview.width=preview.height=1;
+    dialog.close();
+  }
+  $('#layoutCancel').onclick=close;
+  dialog.oncancel=e=>{ e.preventDefault(); close(); };
+  function fail(reason) {
+    stop();
+    title.textContent='未套用鍵位';
+    note.textContent=reason;
+    progress.hidden=preview.hidden=apply.hidden=true;
+    $('#layoutCancel').textContent='關閉';
+  }
+  function profile(hits) {
+    const next={...p,nodes:[],joyOn:false,joyRangeOn:false,sprintOn:false,
+      joyCodes:P.blank().joyCodes,lookOn:true,lookX:.42,lookY:.30,lookW:.265,lookH:.46};
+    const joy=hits.find(m=>m.code===-1), run=hits.find(m=>m.code===-2);
+    if (joy) {
+      Object.assign(next,{joyOn:true,joyX:joy.x,joyY:joy.y,joyR:joy.r});
+      if (run) Object.assign(next,{sprintOn:true,sprintReach:(joy.y-run.y)/joy.r,sprintSize:run.r});
+    }
+    for (const m of hits) if (m.code>0) next.nodes.push({...P.node(P.HOLD,m.code,m.x,m.y),size:m.r});
+    return next;
+  }
+  // Reuse the editor renderer without adding a history entry or changing live state.
+  function review() {
+    const keep=[ctx,W,H,OX,OY,CW,CH,dpr,p,sel];
+    try {
+      ctx=preview.getContext('2d');
+      dpr=preview.height/500;
+      W=CW=preview.width/dpr; H=CH=500; OX=OY=0;
+      p=draft; sel=null; scene();
+    } finally { [ctx,W,H,OX,OY,CW,CH,dpr,p,sel]=keep; }
+  }
+  const changed=()=>source!==shot || snapshot()!==before || revision!==rev;
+  apply.onclick=()=>{
+    if (!draft || changed()) return fail('截圖或鍵位已改變，請重新識別。');
+    commit();
+    p=draft; sel=null; zoom=1;
+    close(); commit(); panel(); rotation(); layout();
+    if (!edOpen) openEditor();
+  };
+  homeBtn.onclick=tool.onclick=()=>{
+    if (!shot) { toast('請先上傳橫屏的遊戲鍵位設定截圖'); return; }
+    if (!dialog.showModal || !window.Worker) { toast('請更新瀏覽器後再試'); return; }
+    if (dialog.open) return;
+    dialog.showModal();
+    title.textContent='暗區突圍 · 正在識別';
+    $('#layoutCancel').textContent='取消';
+    note.textContent='正在本機分析截圖';
+    progress.value=0; progress.hidden=false; preview.hidden=apply.hidden=true;
+    source=shot; before=snapshot(); revision=rev;
+    const a=shot.naturalWidth, b=shot.naturalHeight;
+    if (a<=b || b<360 || a/b>3 || Math.abs(a*p.screenH/(b*p.screenW)-1)>.015)
+      return fail('請重新上傳完整的橫屏鍵位設定截圖，勿裁切或加上標記。');
+    try {
+      const scale=Math.min(1,3000/a,1600/b);
+      const w=preview.width=Math.round(a*scale), h=preview.height=Math.round(b*scale);
+      const gc=preview.getContext('2d');
+      gc.drawImage(shot,0,0,w,h);
+      const pixels=gc.getImageData(0,0,w,h).data;
+      url=URL.createObjectURL(new Blob([$('#layoutWorker').textContent],{type:'text/javascript'}));
+      const job=worker=new Worker(url);
+      timer=setTimeout(()=>fail('識別超時，請關閉其他分頁後重試。'),90000);
+      worker.onerror=()=>{ if (worker===job) fail('識別失敗，請重新上傳原圖或使用手動編輯。'); };
+      worker.onmessage=({data})=>{
+        if (worker!==job) return;
+        if (data.progress!=null) { progress.value=data.progress; return; }
+        stop();
+        if (changed()) return fail('截圖或鍵位已改變，請重新識別。');
+        if (data.hits.length<4) return fail('匹配不足，請使用暗區突圍的橫屏自訂鍵位設定截圖。');
+        draft=profile(data.hits);
+        review();
+        progress.hidden=true; preview.hidden=apply.hidden=false;
+        title.textContent='暗區突圍 · 已識別 '+data.hits.length+' 項';
+        note.textContent='套用會替換編輯中的鍵位，可復原。保存或回遊戲時寫入開發板。'
+          +(data.missing.length?' 未識別：'+data.missing.join('、'):'');
+      };
+      worker.postMessage({w,h,pixels,model:'@@MODEL@@'},[pixels.buffer]);
+    } catch (_) { fail('無法讀取截圖，請嘗試原始 PNG 或 JPG。'); }
+  };
+})();
+</script>
